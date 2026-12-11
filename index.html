@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>冰上唱盤 · Sarah talk talk</title>
+<meta name="claude:search" content="A winter skating game inside a hand-painted Christmas card: a frozen vinyl record on a wooden turntable, with snowy bare trees and a silver tonearm. Drag your finger to steer one small skater; the blades leave white cursive trails so you can write your own words, then spin the record to a music-box tune and save or share the picture.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Great+Vibes&family=Ma+Shan+Zheng&family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: tender, wintry, the postcard itself come alive
+   IDEA: the illustrated frozen record you can skate on, one skater, your own words
+   PICTURE: the cleaned illustration fills the stage; skate trails are the writing
+   COLOUR and TYPE: snow cream, ice blue, walnut, red coat accent; Great Vibes + Noto Sans TC
+   LAYOUT: title strip, stage, controls below; same winter palette in both themes */
+:root{color-scheme:light;--bg:#efe8dc;--ink:#2d3a4a;--red:#d9553f;--card:#fffaf1;--line:#d9cfbf}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column;align-items:center;-webkit-user-select:none;user-select:none}
+header{width:100%;max-width:720px;padding:12px 16px 2px;display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{margin:0;font:400 34px/1.05 "Great Vibes",cursive;color:#3c5a7a}
+header p{margin:0;font-size:13px;color:#6b7686}
+#stage{position:relative;width:100%;max-width:720px;flex:1 1 auto;min-height:440px;touch-action:none}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.bar{width:100%;max-width:720px;padding:8px 12px calc(12px + env(safe-area-inset-bottom));display:grid;gap:8px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,input{font:inherit;font-size:16px;color:var(--ink)}
+button{min-height:44px;padding:0 14px;border-radius:22px;border:1px solid var(--line);background:var(--card);cursor:pointer;flex:1 1 auto;white-space:nowrap}
+button:focus-visible,input:focus-visible{outline:3px solid #6c9ccc;outline-offset:2px}
+button.on{background:#3c5a7a;color:#fff;border-color:#3c5a7a}
+button.main{background:var(--red);color:#fff;border-color:var(--red);font-weight:700}
+input[type=text]{flex:1 1 160px;min-height:44px;border-radius:22px;border:1px solid var(--line);background:var(--card);padding:0 16px}
+.sw{flex:none;width:44px;height:44px;padding:0;border-radius:50%;border:3px solid transparent;min-height:0}
+.sw.on{border-color:#3c5a7a}
+.hint{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:rgba(255,250,241,.92);padding:6px 14px;border-radius:16px;font-size:14px;pointer-events:none;transition:opacity .6s;white-space:nowrap}
+#sheet{position:fixed;inset:0;background:rgba(30,40,55,.7);display:none;align-items:center;justify-content:center;padding:16px;z-index:9}
+#sheet.show{display:flex}
+#sheet div{background:var(--card);border-radius:18px;padding:16px;max-width:400px;width:100%;text-align:center;max-height:100%;overflow:auto}
+#sheet img{width:100%;border-radius:10px;display:block;-webkit-touch-callout:default;user-select:auto}
+#sheet p{margin:10px 0;font-size:15px}
+@media (prefers-reduced-motion:reduce){.hint{transition:none}}
+</style>
+</head>
+<body>
+<header><h1>Sarah talk talk</h1><p>在結冰的唱盤上，滑出你想說的話</p></header>
+<div id="stage"><canvas id="cv"></canvas><div class="hint" id="hint">畫面載入中…</div></div>
+<div class="bar">
+  <div class="row">
+    <input type="text" id="guide" maxlength="16" placeholder="想寫的字（會變成冰上的描字稿）" aria-label="描字稿文字">
+    <button id="pen" class="on" aria-pressed="true">冰刀落下</button>
+  </div>
+  <div class="row" id="colors" aria-label="選擇大衣顏色"></div>
+  <div class="row">
+    <button id="undo">復原</button>
+    <button id="clear">清除</button>
+    <button id="play">▶ 播放唱盤</button>
+    <button id="share" class="main">分享</button>
+  </div>
+</div>
+<div id="sheet" role="dialog" aria-modal="true"><div><img id="shot" alt="你的冰上唱盤"><p>長按圖片即可儲存或分享</p><button id="close">關閉</button></div></div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv.getContext('2d'),stage=$('stage');
+const IW=1055,IH=1491,TAU=Math.PI*2;
+const ICE={x:496,y:700,rx:512,ry:534},LAB={x:496,y:673,rx:150,ry:141};
+const COATS=['#d9553f','#e3ad48','#8fa9c4','#cbb89a','#6f8a86','#55606e'];
+const img={};let loaded=0;
+for(const k of ['bg','front','label']){const i=new Image();i.onload=()=>{if(++loaded===3){$('hint').textContent='按住並拖曳，小人會跟著你的手指滑冰'}};i.src='img/'+k+'.webp';img[k]=i}
+let DPR=1,sc=1,ox=0,oy=0,SW=0,SH=0;
+let angle=0,playing=false,pen=true,touching=false,target=null,hintShown=true;
+let strokes=[],cur=null,armed=false,coat=COATS[0];
+const me={x:300,y:330,vx:0,vy:0,ph:0,face:1};
+const flakes=Array.from({length:40},()=>({x:Math.random(),y:Math.random(),r:.6+Math.random()*1.6,s:.02+Math.random()*.035,w:Math.random()*TAU}));
+try{const s=JSON.parse(localStorage.getItem('ice-rink-v2')||'null');if(s&&Array.isArray(s.strokes)){strokes=s.strokes;$('guide').value=s.guide||'';if(COATS.includes(s.coat))coat=s.coat}}catch(e){}
+const save=()=>{try{localStorage.setItem('ice-rink-v2',JSON.stringify({strokes,guide:$('guide').value,coat}))}catch(e){}};
+
+function resize(){const b=stage.getBoundingClientRect();DPR=Math.min(2,devicePixelRatio||1);SW=b.width;SH=b.height;
+  cv.width=SW*DPR;cv.height=SH*DPR;sc=Math.min(SW/IW,SH/IH);ox=(SW-IW*sc)/2;oy=(SH-IH*sc)/2}
+const ro=new ResizeObserver(resize);ro.observe(stage);
+
+// record space: un-squash the label ellipse so rotation reads as a spinning disc
+const toLocal=(x,y)=>{const dx=x-LAB.x,dy=(y-LAB.y)*LAB.rx/LAB.ry,c=Math.cos(-angle),s=Math.sin(-angle);return[dx*c-dy*s,dx*s+dy*c]};
+function recordSpace(c){c.translate(LAB.x,LAB.y);c.scale(1,LAB.ry/LAB.rx);c.rotate(angle)}
+
+function drawScene(c,withSnow){
+  c.drawImage(img.bg,0,0,IW,IH);
+  c.save();c.beginPath();c.ellipse(ICE.x,ICE.y,ICE.rx+8,ICE.ry+8,0,0,TAU);c.clip();
+  c.save();recordSpace(c);
+  const t=$('guide').value.trim();
+  if(t){const cjk=/[　-鿿]/.test(t),fam=cjk?'"Ma Shan Zheng"':'"Great Vibes"';let fs=cjk?150:190;
+    c.font=`${fs}px ${fam},cursive`;const m=c.measureText(t).width;if(m>820){fs*=820/m;c.font=`${fs}px ${fam},cursive`}
+    c.textAlign='center';c.textBaseline='middle';c.fillStyle='rgba(255,255,255,.3)';c.strokeStyle='rgba(90,130,175,.28)';c.lineWidth=1.5;
+    c.fillText(t,0,-340);c.strokeText(t,0,-340)}
+  c.lineCap=c.lineJoin='round';
+  for(const [col,lw,dy] of [['rgba(80,120,170,.22)',7,2.5],['rgba(255,255,255,.4)',10,0],['rgba(255,255,255,.96)',3.6,0]]){
+    c.strokeStyle=col;c.lineWidth=lw;
+    for(const s of strokes){if(s.length<2)continue;c.beginPath();c.moveTo(s[0][0],s[0][1]+dy);
+      for(let i=1;i<s.length-1;i++)c.quadraticCurveTo(s[i][0],s[i][1]+dy,(s[i][0]+s[i+1][0])/2,(s[i][1]+s[i+1][1])/2+dy);
+      const l=s[s.length-1];c.lineTo(l[0],l[1]+dy);c.stroke()}}
+  c.drawImage(img.label,-153.5,-153.5,307,307);
+  c.restore();c.restore();
+  drawSkater(c,me,coat);
+  c.drawImage(img.front,0,0,IW,IH);
+  if(withSnow){c.fillStyle='rgba(255,255,255,.85)';for(const f of flakes){c.beginPath();c.arc(f.x*IW+Math.sin(f.w)*10,f.y*IH,f.r*2,0,TAU);c.fill()}}
+}
+function drawSkater(c,s,col){
+  const u=5,sp=Math.hypot(s.vx,s.vy),k=Math.min(1,sp/120),sw=Math.sin(s.ph)*k,ink='#3b3634';
+  c.save();c.translate(s.x,s.y);c.scale(s.face,1);c.lineCap=c.lineJoin='round';
+  c.fillStyle='rgba(80,110,150,.28)';c.beginPath();c.ellipse(3*u,.4*u,5.5*u,1.3*u,.12,0,TAU);c.fill();
+  // legs + blades
+  const f1=[-1.4*u-sw*2.2*u,0],f2=[1.6*u+sw*2.2*u,-.4*u*k];
+  c.strokeStyle=ink;c.lineWidth=1.25*u;c.beginPath();c.moveTo(-.6*u,-4.6*u);c.lineTo(...f1);c.moveTo(.6*u,-4.6*u);c.lineTo(...f2);c.stroke();
+  c.lineWidth=.45*u;c.strokeStyle='#c9d3dc';
+  for(const f of [f1,f2]){c.beginPath();c.moveTo(f[0]-1.5*u,f[1]+.45*u);c.lineTo(f[0]+1.3*u,f[1]+.45*u);c.stroke()}
+  // back arm
+  c.strokeStyle=col;c.lineWidth=1.15*u;c.beginPath();c.moveTo(-1.2*u,-9.6*u);c.lineTo(-3.1*u,-6.6*u-sw*u);c.stroke();
+  // coat
+  c.beginPath();c.moveTo(-1.7*u,-10.3*u);c.quadraticCurveTo(0,-10.9*u,1.7*u,-10.3*u);c.lineTo(2.6*u,-4*u);c.quadraticCurveTo(0,-3.5*u,-2.7*u,-4*u);c.closePath();
+  c.fillStyle=col;c.fill();c.strokeStyle=ink;c.lineWidth=.32*u;c.stroke();
+  c.fillStyle='rgba(0,0,0,.13)';c.beginPath();c.moveTo(.5*u,-10.4*u);c.lineTo(1.7*u,-10.3*u);c.lineTo(2.6*u,-4*u);c.lineTo(1.1*u,-3.8*u);c.closePath();c.fill();
+  // front arm
+  c.strokeStyle=col;c.lineWidth=1.15*u;c.beginPath();c.moveTo(1.3*u,-9.6*u);c.lineTo(3.4*u,-7.2*u+sw*u);c.stroke();
+  c.fillStyle='#f0d2b6';c.beginPath();c.arc(3.5*u,-7*u+sw*u,.55*u,0,TAU);c.fill();
+  // scarf, head, hair
+  c.fillStyle='#f4efe6';c.beginPath();c.ellipse(0,-10.5*u,1.6*u,.6*u,0,0,TAU);c.fill();
+  c.fillStyle='#f0d2b6';c.beginPath();c.arc(.25*u,-12.3*u,1.5*u,0,TAU);c.fill();c.strokeStyle=ink;c.lineWidth=.28*u;c.stroke();
+  c.fillStyle='#4a3428';c.beginPath();c.arc(-.05*u,-12.7*u,1.55*u,Math.PI*.85,Math.PI*2.05);c.closePath();c.fill();
+  c.restore();
+}
+
+function confine(s){
+  let ex=(s.x-ICE.x)/ICE.rx,ey=(s.y-ICE.y)/ICE.ry,d=Math.hypot(ex,ey);
+  if(d>.96){s.x=ICE.x+ex/d*.96*ICE.rx;s.y=ICE.y+ey/d*.96*ICE.ry;let nx=ex/ICE.rx,ny=ey/ICE.ry;const nl=Math.hypot(nx,ny);nx/=nl;ny/=nl;
+    const dot=s.vx*nx+s.vy*ny;if(dot>0){s.vx-=1.6*dot*nx;s.vy-=1.6*dot*ny}}
+  const lx=(s.x-LAB.x)/(LAB.rx+16),ly=(s.y-LAB.y)/(LAB.ry+16),dl=Math.hypot(lx,ly);
+  if(dl<1){const q=Math.max(dl,.001);s.x=LAB.x+lx/q*(LAB.rx+16);s.y=LAB.y+ly/q*(LAB.ry+16)}
+}
+function step(dt){
+  if(playing)angle+=dt*.35;
+  if(touching&&target){const dx=target[0]-me.x,dy=target[1]-me.y,d=Math.hypot(dx,dy),spd=Math.min(d*3.2,320),k=1-Math.pow(.0009,dt);
+    me.vx+=((d>2?dx/d*spd:0)-me.vx)*k;me.vy+=((d>2?dy/d*spd:0)-me.vy)*k}
+  else{const f=Math.pow(.35,dt);me.vx*=f;me.vy*=f}
+  me.x+=me.vx*dt;me.y+=me.vy*dt;confine(me);
+  const sp=Math.hypot(me.vx,me.vy);me.ph+=dt*Math.min(sp,300)*.045;if(Math.abs(me.vx)>8)me.face=me.vx>0?1:-1;
+  if(armed&&!cur&&target&&Math.hypot(target[0]-me.x,target[1]-me.y)<45){cur=[];strokes.push(cur)}
+  if(pen&&cur&&sp>12){const p=toLocal(me.x,me.y),l=cur[cur.length-1];if(!l||Math.hypot(p[0]-l[0],p[1]-l[1])>3)cur.push([Math.round(p[0]*10)/10,Math.round(p[1]*10)/10])}
+  for(const f of flakes){f.y+=f.s*dt;f.w+=dt;if(f.y>1.02){f.y=-.02;f.x=Math.random()}}
+}
+let last=performance.now();const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;step(dt);
+  if(loaded===3){ctx.setTransform(DPR,0,0,DPR,0,0);ctx.fillStyle='#efe8dc';ctx.fillRect(0,0,SW,SH);
+    ctx.setTransform(DPR*sc,0,0,DPR*sc,DPR*ox,DPR*oy);drawScene(ctx,!reduce)}
+  requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+
+// input
+const toImg=e=>{const b=cv.getBoundingClientRect();return[(e.clientX-b.left-ox)/sc,(e.clientY-b.top-oy)/sc]};
+const begin=()=>{touching=true;armed=pen;if(hintShown&&loaded===3){hintShown=false;$('hint').style.opacity=0}};
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);target=toImg(e);begin()});
+cv.addEventListener('pointermove',e=>{if(touching)target=toImg(e)});
+const up=()=>{if(!touching)return;touching=false;armed=false;if(cur&&cur.length<2)strokes.splice(strokes.indexOf(cur),1);cur=null;save()};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+const keys={},DIR={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+function upd(){let x=0,y=0;for(const k of Object.values(keys)){x+=k[0];y+=k[1]}target=[me.x+x*120,me.y+y*120]}
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||!DIR[e.key])return;e.preventDefault();keys[e.key]=DIR[e.key];if(!touching)begin();upd()});
+addEventListener('keyup',e=>{if(!keys[e.key])return;delete keys[e.key];if(!Object.keys(keys).length)up();else upd()});
+setInterval(()=>{if(Object.keys(keys).length)upd()},50);
+
+$('pen').onclick=()=>{pen=!pen;if(!pen){armed=false;cur=null}$('pen').classList.toggle('on',pen);$('pen').setAttribute('aria-pressed',pen);$('pen').textContent=pen?'冰刀落下':'冰刀抬起'};
+$('undo').onclick=()=>{strokes.pop();save()};
+$('clear').onclick=()=>{if(!strokes.length)return;const b=$('clear');if(b.dataset.sure){strokes=[];save();b.textContent='清除';delete b.dataset.sure}
+  else{b.dataset.sure=1;b.textContent='再按一次清除';setTimeout(()=>{delete b.dataset.sure;b.textContent='清除'},2500)}};
+$('guide').addEventListener('input',save);
+$('colors').innerHTML=COATS.map(c=>`<button class="sw${c===coat?' on':''}" data-c="${c}" style="background:${c}" aria-label="大衣顏色"></button>`).join('');
+$('colors').onclick=e=>{const b=e.target.closest('.sw');if(!b)return;coat=b.dataset.c;for(const x of $('colors').children)x.classList.toggle('on',x===b);save()};
+
+// music box: "We Wish You a Merry Christmas" (traditional)
+let ac=null,timer=null;
+const SONG=[[62,1],[67,1],[67,.5],[69,.5],[67,.5],[66,.5],[64,1],[64,1],[64,1],[69,1],[69,.5],[71,.5],[69,.5],[67,.5],[66,1],[62,1],[62,1],[71,1],[71,.5],[72,.5],[71,.5],[69,.5],[67,1],[64,1],[62,.5],[62,.5],[64,1],[69,1],[66,1],[67,2],[0,1]];
+function playSong(){let t=ac.currentTime+.05;const beat=.42;
+  for(const[n,d]of SONG){if(n){const f=440*2**((n+12-69)/12);for(const[m,v]of[[1,.18],[2,.05]]){const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.value=f*m;
+    g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+1.4);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+1.5)}}t+=d*beat}
+  timer=setTimeout(()=>{if(playing)playSong()},(t-ac.currentTime)*1000)}
+$('play').onclick=()=>{playing=!playing;$('play').textContent=playing?'❚❚ 暫停':'▶ 播放唱盤';$('play').classList.toggle('on',playing);
+  try{if(playing){ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume();playSong()}else{clearTimeout(timer);ac&&ac.suspend()}}catch(e){}};
+
+// share: the whole card at its own size
+$('share').onclick=async()=>{
+  if(loaded<3)return;await document.fonts.ready;
+  const ec=document.createElement('canvas');ec.width=IW;ec.height=IH;drawScene(ec.getContext('2d'),false);
+  ec.toBlob(async blob=>{
+    const file=new File([blob],'ice-record.png',{type:'image/png'});
+    try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'冰上唱盤',text:'我在結冰的唱盤上寫了字給你'});return}}catch(e){if(e.name==='AbortError')return}
+    $('shot').src=URL.createObjectURL(blob);$('sheet').classList.add('show');$('close').focus()
+  },'image/png')};
+$('close').onclick=()=>$('sheet').classList.remove('show');
+$('sheet').onclick=e=>{if(e.target===$('sheet'))$('sheet').classList.remove('show')};
+}
+</script>
+</body>
+</html>
